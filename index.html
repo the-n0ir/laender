@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
-/* Sammelbestellung für Zyklus-Länder: Karten live von Scryfall, Warenkorb lokal, Vormerkungen per Apps Script in ein Google Sheet. */
+/* Sammelbestellung für Zyklus-Länder: Karten live von Scryfall, Bestellliste lokal, Vormerkungen per Apps Script in ein Google Sheet. */
 :root{color-scheme:light dark;--bg:light-dark(#f4f3ef,#141614);--panel:light-dark(#ffffff,#1e211e);--ink:light-dark(#191b19,#ecefe9);--mute:light-dark(#62675f,#9aa196);--line:light-dark(#dcdcd4,#343a33);--acc:light-dark(#1f6b4a,#5fc596);--accInk:light-dark(#ffffff,#0d1a12);--warn:light-dark(#9b2c1f,#ff9b8a)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
@@ -126,7 +126,7 @@ body.locked #login{display:flex}
 <header>
   <div class="top">
     <h1>Länder-Sammelbestellung</h1>
-    <button class="cartbtn" id="openCart" aria-label="Warenkorb öffnen">Warenkorb <b id="cartCount">0</b></button>
+    <button class="cartbtn" id="openCart" aria-label="Bestellliste öffnen">Bestellliste <b id="cartCount">0</b></button>
   </div>
   <nav class="tabs" role="tablist">
     <button role="tab" data-view="cards" aria-selected="true">Karten</button>
@@ -175,14 +175,14 @@ body.locked #login{display:flex}
     <div class="foot">
       <button class="flagbtn" id="flagBtn" title="Anonym markieren, dass dieses Land aus deiner Sicht nicht geproxt werden dürfen sollte">Sollte nicht geproxt werden dürfen</button>
       <div class="qty"><button id="qMinus" aria-label="weniger">−</button><output id="qVal">1</output><button id="qPlus" aria-label="mehr">+</button></div>
-      <button class="primary" id="addBtn" disabled>In den Warenkorb</button>
+      <button class="primary" id="addBtn" disabled>Auf die Bestellliste</button>
     </div>
   </div>
 </div>
 
 <div class="overlay" id="cartDlg" role="dialog" aria-modal="true" aria-labelledby="cartTitle">
   <div class="sheet">
-    <div class="sh"><h3 id="cartTitle">Warenkorb</h3><button class="x" data-close aria-label="Schließen">×</button></div>
+    <div class="sh"><h3 id="cartTitle">Bestellliste</h3><button class="x" data-close aria-label="Schließen">×</button></div>
     <div id="cartBody"></div>
   </div>
 </div>
@@ -199,12 +199,13 @@ const CYCLES = [
   ["canopyland","Horizon Lands"],["bondland","Battlebond-Länder"],["checkland","Checklands"],["fastland","Fastlands"],
   ["slowland","Slowlands"],["painland","Painlands"],["filterland","Filterlands"],["surveilland","Surveil-Länder"],
   ["tangoland","Battle Lands"],["bikeland","Cycling-Duals"],["bounceland","Karoos"],["gainland","Gainlands"],
-  ["scryland","Scrylands"],["shadowland","Snarls"],["storageland","Storage Lands"],["triland","Trilands"]
+  ["scryland","Scrylands"],["shadowland","Snarls"],["storageland","Storage Lands"],["triland","Trilands"],
+  ["turbulent","Turbulent Lands",'o:"unless your opponents control eight or more lands"']
 ];
 const COLORS = [["W","Weiß"],["U","Blau"],["B","Schwarz"],["R","Rot"],["G","Grün"],["C","Farblos"]];
 const TYPE2C = {Plains:"W",Island:"U",Swamp:"B",Mountain:"R",Forest:"G"};
 const API = "https://api.scryfall.com";
-const CACHE_KEY = "landshop-cards-v1", CART_KEY = "landshop-cart-v1", NAME_KEY = "landshop-name", AUTH_KEY = "landshop-auth", MYFLAG_KEY = "landshop-myflags";
+const CACHE_KEY = "landshop-cards-v2", CART_KEY = "landshop-cart-v1", NAME_KEY = "landshop-name", AUTH_KEY = "landshop-auth", MYFLAG_KEY = "landshop-myflags";
 /* SHA-256 von "benutzer:passwort" – die eigentliche Prüfung macht das Apps Script */
 const AUTH_HASH = "78b863c1e741c3a772b72bae42b5e364b5a85af69ddb672575c7759b810a6863";
 let auth = null;
@@ -266,9 +267,9 @@ async function load(){
   if(cached && Date.now() - cached.t < 12 * 3600e3 && cached.cards.length){ cards = cached.cards; return; }
   const byId = new Map();
   for(let i = 0; i < CYCLES.length; i++){
-    const [key, label] = CYCLES[i];
+    const [key, label, cq] = CYCLES[i];
     $("#status").textContent = `Lade ${label} … (${i + 1}/${CYCLES.length})`;
-    const res = await apiSearch(BASE + " is:" + key, {unique:"cards", order:"released", dir:"asc"});
+    const res = await apiSearch(BASE + " " + (cq || "is:" + key), {unique:"cards", order:"released", dir:"asc"});
     for(const c of res){
       const e = byId.get(c.oracle_id);
       if(e){ if(!e.cycles.includes(key)) e.cycles.push(key); continue; }
@@ -313,7 +314,7 @@ function cardHTML(c){
   const f = flagged.get(c.name);
   return `<button class="card" data-oid="${esc(c.oracle_id)}">
     <img loading="lazy" src="${esc(c.img)}" alt="${esc(c.name)}">
-    <span class="n">${esc(c.name)} ${f ? `<span class="offtag">${f}× markiert</span>` : ""} ${n ? `<span class="incart">${n} im Korb</span>` : ""}</span>
+    <span class="n">${esc(c.name)} ${f ? `<span class="offtag">${f}× markiert</span>` : ""} ${n ? `<span class="incart">${n} auf der Liste</span>` : ""}</span>
     <span class="m">${esc(c.cycles.map(k => cycleName[k]).join(", "))} · ${esc(c.released.slice(0, 4))}</span>
   </button>`;
 }
@@ -397,18 +398,18 @@ $("#addBtn").addEventListener("click", () => {
   else cart.push({id:chosen.id, oracle_id:current.oracle_id, name:chosen.name, set:chosen.set, set_name:chosen.set_name,
     cn:chosen.collector_number, year:chosen.released_at.slice(0, 4), img:img(chosen, "small"),
     cycle:current.cycles.map(k => cycleName[k]).join(", "), uri:chosen.scryfall_uri, qty});
-  saveCart(); closeDlg($("#printDlg")); toast(`${qty}× ${chosen.name} (${chosen.set.toUpperCase()}) im Warenkorb`); render();
+  saveCart(); closeDlg($("#printDlg")); toast(`${qty}× ${chosen.name} (${chosen.set.toUpperCase()}) auf der Bestellliste`); render();
 });
 
-/* ===== Warenkorb & Bestätigung ===== */
+/* ===== Bestellliste & Bestätigung ===== */
 let step = "cart";
 function saveCart(){ store.set(CART_KEY, cart); $("#cartCount").textContent = cart.reduce((s, i) => s + i.qty, 0); }
 function renderCart(){
   const body = $("#cartBody");
   if(step === "done") return;
-  if(!cart.length){ body.innerHTML = `<p class="empty">Der Warenkorb ist leer.</p>`; return; }
+  if(!cart.length){ body.innerHTML = `<p class="empty">Die Bestellliste ist leer.</p>`; return; }
   if(step === "cart"){
-    $("#cartTitle").textContent = "Warenkorb";
+    $("#cartTitle").textContent = "Bestellliste";
     body.innerHTML = cart.map((i, n) => `<div class="line">
         <img src="${esc(i.img)}" alt="">
         <div><div class="n">${esc(i.name)} ${flagged.has(i.name) ? `<span class="offtag">${flagged.get(i.name)}× markiert</span>` : ""}</div><div class="m">${esc(i.set_name)} · ${esc(i.set.toUpperCase())} #${esc(i.cn)}</div>
@@ -459,7 +460,7 @@ async function send(btn){
     $("#cartBody").innerHTML = `<p>Danke, ${esc(payload.name)}. ${total} Karte(n) sind vorgemerkt.</p><p class="m" style="color:var(--mute)">Vormerkungsnummer: <strong>${esc(j.orderId)}</strong></p><div class="foot"><button class="primary" data-close>Schließen</button></div>`;
   }catch(e){
     btn.disabled = false; btn.textContent = "Verbindlich vormerken";
-    err.hidden = false; err.textContent = "Senden fehlgeschlagen: " + e.message + ". Dein Warenkorb bleibt erhalten.";
+    err.hidden = false; err.textContent = "Senden fehlgeschlagen: " + e.message + ". Deine Bestellliste bleibt erhalten.";
   }
 }
 
