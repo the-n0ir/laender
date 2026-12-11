@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Länder-Sammelbestellung</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* Sammelbestellung für Zyklus-Länder: Karten live von Scryfall, Warenkorb lokal, Vormerkungen per Apps Script in ein Google Sheet. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f3ef,#141614);--panel:light-dark(#ffffff,#1e211e);--ink:light-dark(#191b19,#ecefe9);--mute:light-dark(#62675f,#9aa196);--line:light-dark(#dcdcd4,#343a33);--acc:light-dark(#1f6b4a,#5fc596);--accInk:light-dark(#ffffff,#0d1a12);--warn:light-dark(#9b2c1f,#ff9b8a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+header{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line);padding:12px max(4vw,14px)}
+.top{display:flex;align-items:center;gap:12px;justify-content:space-between}
+h1{font-size:clamp(20px,3vw,28px);line-height:1.1;margin:0;font-weight:800}
+.cartbtn{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;border:0;background:var(--acc);color:var(--accInk);font-weight:600;white-space:nowrap}
+.cartbtn b{background:var(--accInk);color:var(--acc);border-radius:999px;padding:0 8px;font-size:14px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.bar input[type=search],.bar select{min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:0 12px;font-size:16px}
+.bar input[type=search]{flex:1 1 220px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{min-width:44px;min-height:44px;border-radius:999px;border:2px solid var(--line);background:var(--panel);font-weight:600}
+.chip[aria-pressed=true]{border-color:var(--acc);background:var(--acc);color:var(--accInk)}
+.chk{display:flex;align-items:center;gap:6px;min-height:44px;font-size:14px;color:var(--mute)}
+.chk input{width:20px;height:20px}
+#status{color:var(--mute);font-size:14px;margin:10px max(4vw,14px) 0}
+
+main{padding:8px max(4vw,14px) 60px}
+h2{font-size:20px;margin:28px 0 10px;font-weight:800}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(170px,42vw),1fr));gap:14px}
+.card{background:none;border:0;padding:0;text-align:left;display:flex;flex-direction:column;gap:6px}
+.card img,.ph{width:100%;aspect-ratio:488/680;border-radius:4.75%/3.5%;background:var(--line);display:block;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
+.card:hover img{transform:translateY(-3px)}
+.card .n{font-weight:600;font-size:14px;line-height:1.25}
+.card .m{font-size:13px;color:var(--mute)}
+.offtag{display:inline-block;background:var(--warn);color:var(--panel);border-radius:999px;padding:0 8px;font-size:12px;font-weight:600}
+.flagbtn{min-height:44px;padding:0 14px;border:1px solid var(--warn);color:var(--warn);border-radius:10px;background:none;margin-right:auto}
+.flagbtn.on{background:var(--warn);color:var(--panel)}
+.flagtbl{width:auto;min-width:min(420px,100%)}
+.flagnote{color:var(--mute);font-size:14px;margin:8px 0 0}
+.incart{display:inline-block;background:var(--acc);color:var(--accInk);border-radius:999px;padding:0 8px;font-size:12px;font-weight:600}
+
+.overlay{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center}
+.overlay.open{display:flex}
+.sheet{background:var(--panel);width:min(980px,100%);max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:18px max(3vw,14px) 22px}
+@media(min-width:700px){.overlay{align-items:center}.sheet{border-radius:16px}}
+.sh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+.sh h3{margin:0;font-size:22px;line-height:1.15}
+.x{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:none;font-size:20px}
+.prints{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(140px,40vw),1fr));gap:12px}
+.pr{border:2px solid transparent;border-radius:10px;padding:4px;background:none;text-align:left}
+.pr[aria-pressed=true]{border-color:var(--acc)}
+.pr img{width:100%;aspect-ratio:488/680;border-radius:4.75%/3.5%;display:block;background:var(--line)}
+.pr span{display:block;font-size:13px;line-height:1.3;margin-top:4px}
+.pr small{color:var(--mute)}
+.foot{position:sticky;bottom:-22px;background:var(--panel);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;padding:12px 0 0;margin-top:14px;border-top:1px solid var(--line)}
+.qty{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px}
+.qty button{min-width:44px;min-height:44px;border:0;background:none;font-size:20px}
+.qty output{min-width:2ch;text-align:center;font-weight:600}
+.primary{min-height:44px;padding:0 18px;border:0;border-radius:10px;background:var(--acc);color:var(--accInk);font-weight:600}
+.primary:disabled{opacity:.45;cursor:not-allowed}
+.ghost{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:none}
+
+.line{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.line img{width:56px;border-radius:3px;display:block}
+.line .n{font-weight:600}
+.line .m{font-size:13px;color:var(--mute)}
+.rm{border:0;background:none;color:var(--warn);font-size:13px;min-height:32px;padding:0}
+@media(max-width:520px){.line{grid-template-columns:48px minmax(0,1fr)}.line .qty{grid-column:2}}
+label.f{display:block;font-weight:600;margin:16px 0 6px}
+input.t{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;font-size:16px;background:var(--bg)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+td.r,th.r{text-align:right}
+.err{color:var(--warn);font-weight:600}
+.empty{color:var(--mute);padding:20px 0}
+@media(max-width:600px){header{position:static}.cartbtn{position:fixed;right:14px;bottom:14px;z-index:30;box-shadow:0 4px 14px rgba(0,0,0,.3)}.bar select{flex:1 1 140px}}
+.tabs{display:flex;gap:4px;margin-top:10px;border-bottom:1px solid var(--line)}
+.tabs button{min-height:44px;padding:0 16px;border:0;background:none;font-weight:600;color:var(--mute);border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc)}
+#summaryView{padding:8px max(4vw,14px) 60px}
+.sumhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.sumhead h2{margin:16px 0}
+#sumStatus{color:var(--mute);font-size:14px}
+.pivotwrap{width:fit-content;max-width:100%;overflow:auto;max-height:75vh;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.pivot{border-collapse:separate;border-spacing:0;font-size:14px;width:auto}
+.pivot th,.pivot td{border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:6px 8px;white-space:nowrap}
+.pivot td{text-align:center;font-variant-numeric:tabular-nums}
+.pivot thead th{position:sticky;top:0;background:var(--panel);z-index:2;vertical-align:bottom}
+.pivot thead th.cn{writing-mode:vertical-rl;transform:rotate(180deg);text-align:left;max-height:220px;padding:8px 6px;font-weight:600}
+.pivot th.rn{position:sticky;left:0;background:var(--panel);z-index:1;text-align:left}
+.pivot thead th.rn{z-index:3}
+.pivot tfoot td,.pivot tfoot th{position:sticky;bottom:0;background:var(--bg);font-weight:800;z-index:2}
+.pivot tfoot th.rn{z-index:3}
+.pivot td.z{color:var(--line)}
+body.locked header,body.locked #status,body.locked main,body.locked #openCart{display:none}
+#login{display:none;min-height:100vh;align-items:center;justify-content:center;padding:20px}
+body.locked #login{display:flex}
+#login form{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px;width:min(380px,100%)}
+#login h1{margin-bottom:6px}
+#login .primary{width:100%;margin-top:18px}
+#toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:60}
+#toast.on{opacity:1}
+</style>
+</head>
+<body class="locked">
+<section id="login">
+  <form id="loginForm" autocomplete="on">
+    <h1>Länder-Sammelbestellung</h1>
+    <p style="color:var(--mute);margin:0">Bitte melde dich an.</p>
+    <label class="f" for="lu">Benutzername</label>
+    <input class="t" id="lu" autocomplete="username" autocapitalize="none" required>
+    <label class="f" for="lp">Passwort</label>
+    <input class="t" id="lp" type="password" autocomplete="current-password" required>
+    <label class="chk"><input type="checkbox" id="lr" checked> angemeldet bleiben</label>
+    <p id="loginErr" class="err" hidden>Benutzername oder Passwort falsch.</p>
+    <button class="primary" type="submit">Anmelden</button>
+  </form>
+</section>
+<header>
+  <div class="top">
+    <h1>Länder-Sammelbestellung</h1>
+    <button class="cartbtn" id="openCart" aria-label="Warenkorb öffnen">Warenkorb <b id="cartCount">0</b></button>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-view="cards" aria-selected="true">Karten</button>
+    <button role="tab" data-view="summary" aria-selected="false">Übersicht</button>
+  </nav>
+  <div id="filters">
+  <div class="bar">
+    <input type="search" id="q" placeholder="Name suchen" aria-label="Name suchen">
+    <select id="cycle" aria-label="Zyklus"><option value="">Alle Zyklen</option></select>
+    <select id="sort" aria-label="Sortierung">
+      <option value="rel-asc">Erstdruck: älteste zuerst</option>
+      <option value="rel-desc">Erstdruck: neueste zuerst</option>
+      <option value="name">Name A–Z</option>
+      <option value="color">Farbe</option>
+      <option value="cycle">Zyklus</option>
+    </select>
+  </div>
+  <div class="bar">
+    <div class="chips" id="colors" role="group" aria-label="Farben"></div>
+    <label class="chk"><input type="checkbox" id="exact"> genau diese Farben</label>
+    <label class="chk"><input type="checkbox" id="onlyFlagged"> nur markierte zeigen</label>
+  </div>
+  </div>
+</header>
+<div id="cardsView">
+<p id="status">Lade Karten von Scryfall …</p>
+<main id="list"></main>
+</div>
+<section id="summaryView" hidden>
+  <div class="sumhead">
+    <h2>Gesamtübersicht der Vormerkungen</h2>
+    <button class="ghost" id="reloadSum">Aktualisieren</button>
+  </div>
+  <p id="sumStatus" class="m"></p>
+  <div class="pivotwrap" id="pivot"></div>
+  <h2>Sollte nicht geproxt werden dürfen</h2>
+  <p class="flagnote">Anonyme Markierungen: Länder, die aus Sicht einzelner nicht geproxt werden dürfen sollten. Bestellbar bleiben sie trotzdem.</p>
+  <div id="flagView"><p class="m" style="color:var(--mute)">Noch keine Länder markiert.</p></div>
+</section>
+
+<div class="overlay" id="printDlg" role="dialog" aria-modal="true" aria-labelledby="printTitle">
+  <div class="sheet">
+    <div class="sh"><div><h3 id="printTitle"></h3><div class="m" id="printSub" style="color:var(--mute);font-size:14px"></div></div><button class="x" data-close aria-label="Schließen">×</button></div>
+    <div class="prints" id="prints"></div>
+    <p id="offNote" class="flagnote" hidden></p>
+    <div class="foot">
+      <button class="flagbtn" id="flagBtn" title="Anonym markieren, dass dieses Land aus deiner Sicht nicht geproxt werden dürfen sollte">Sollte nicht geproxt werden dürfen</button>
+      <div class="qty"><button id="qMinus" aria-label="weniger">−</button><output id="qVal">1</output><button id="qPlus" aria-label="mehr">+</button></div>
+      <button class="primary" id="addBtn" disabled>In den Warenkorb</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="cartDlg" role="dialog" aria-modal="true" aria-labelledby="cartTitle">
+  <div class="sheet">
+    <div class="sh"><h3 id="cartTitle">Warenkorb</h3><button class="x" data-close aria-label="Schließen">×</button></div>
+    <div id="cartBody"></div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+{
+/* ===== Konfiguration ===== */
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyyi9d3X9y3wZttUxECee52jlHAvfLZQ-_g7kbhwxfjeffAI3dYUS_KH1QLQNCMveGEPg/exec";
+const BASE = 't:land -t:basic -t:creature -is:creatureland -is:transform -is:mdfc -is:meld -is:flip f:commander r>=rare prefer:oldest';
+const CYCLES = [
+  ["dual","Original Duals"],["fetchland","Fetchlands"],["shockland","Shocklands"],["triome","Triomes"],
+  ["canopyland","Horizon Lands"],["bondland","Battlebond-Länder"],["checkland","Checklands"],["fastland","Fastlands"],
+  ["slowland","Slowlands"],["painland","Painlands"],["filterland","Filterlands"],["surveilland","Surveil-Länder"],
+  ["tangoland","Battle Lands"],["bikeland","Cycling-Duals"],["bounceland","Karoos"],["gainland","Gainlands"],
+  ["scryland","Scrylands"],["shadowland","Snarls"],["storageland","Storage Lands"],["triland","Trilands"]
+];
+const COLORS = [["W","Weiß"],["U","Blau"],["B","Schwarz"],["R","Rot"],["G","Grün"],["C","Farblos"]];
+const TYPE2C = {Plains:"W",Island:"U",Swamp:"B",Mountain:"R",Forest:"G"};
+const API = "https://api.scryfall.com";
+const CACHE_KEY = "landshop-cards-v1", CART_KEY = "landshop-cart-v1", NAME_KEY = "landshop-name", AUTH_KEY = "landshop-auth", MYFLAG_KEY = "landshop-myflags";
+/* SHA-256 von "benutzer:passwort" – die eigentliche Prüfung macht das Apps Script */
+const AUTH_HASH = "78b863c1e741c3a772b72bae42b5e364b5a85af69ddb672575c7759b810a6863";
+let auth = null;
+
+/* ===== Hilfen ===== */
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+let toastT;
+function toast(msg){ const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 2200); }
+
+async function apiSearch(q, params){
+  let url = API + "/cards/search?" + new URLSearchParams({q, ...params});
+  const out = [];
+  while(url){
+    const r = await fetch(url, {headers:{Accept:"application/json"}});
+    if(r.status === 404) break;               // keine Treffer
+    if(!r.ok) throw new Error("Scryfall antwortet mit " + r.status);
+    const j = await r.json();
+    out.push(...j.data);
+    url = j.has_more ? j.next_page : null;
+    await sleep(110);                          // Scryfall: max. ~10 Anfragen/s
+  }
+  return out;
+}
+
+function img(c, size){
+  const u = c.image_uris || (c.card_faces && c.card_faces[0].image_uris) || {};
+  return u[size] || u.normal || "";
+}
+function landColors(c){
+  const s = new Set();
+  (c.produced_mana || []).forEach(m => { if("WUBRG".includes(m)) s.add(m); });
+  const txt = (c.type_line || "") + " " + (c.oracle_text || "");
+  for(const [t, k] of Object.entries(TYPE2C)) if(new RegExp("\\b" + t + "\\b").test(txt)) s.add(k);
+  const arr = "WUBRG".split("").filter(k => s.has(k));
+  return arr.length ? arr : ["C"];
+}
+const colorKey = c => c.colors[0] === "C" ? "9" : c.colors.length + c.colors.map(k => "WUBRG".indexOf(k)).join("");
+
+/* ===== Zustand ===== */
+let cards = [];
+let cart = store.get(CART_KEY, []);
+let flagged = new Map();                       // Kartenname -> Anzahl Markierungen (anonym)
+let myFlags = new Set(store.get(MYFLAG_KEY, [])); // eigene Markierungen in diesem Browser
+const toMap = a => new Map((a || []).map(r => [r[0], r[1]]));
+let orderTotals = new Map();
+const sel = {onlyFlagged:false, colors:new Set(), exact:false, q:"", cycle:"", sort:"rel-asc"};
+const cycleName = Object.fromEntries(CYCLES);
+const cycleIdx = Object.fromEntries(CYCLES.map((c, i) => [c[0], i]));
+
+/* ===== Laden ===== */
+async function load(){
+  const cached = store.get(CACHE_KEY, null);
+  if(cached && Date.now() - cached.t < 12 * 3600e3 && cached.cards.length){ cards = cached.cards; return; }
+  const byId = new Map();
+  for(let i = 0; i < CYCLES.length; i++){
+    const [key, label] = CYCLES[i];
+    $("#status").textContent = `Lade ${label} … (${i + 1}/${CYCLES.length})`;
+    const res = await apiSearch(BASE + " is:" + key, {unique:"cards", order:"released", dir:"asc"});
+    for(const c of res){
+      const e = byId.get(c.oracle_id);
+      if(e){ if(!e.cycles.includes(key)) e.cycles.push(key); continue; }
+      byId.set(c.oracle_id, {
+        oracle_id:c.oracle_id, name:c.name, released:c.released_at, set:c.set, set_name:c.set_name,
+        img:img(c, "normal"), cycles:[key], colors:landColors(c)
+      });
+    }
+  }
+  cards = [...byId.values()];
+  store.set(CACHE_KEY, {t:Date.now(), cards});
+}
+
+/* ===== Filter & Anzeige ===== */
+function filtered(){
+  const q = sel.q.trim().toLowerCase();
+  let list = cards.filter(c => {
+    if(q && !c.name.toLowerCase().includes(q)) return false;
+    if(sel.cycle && !c.cycles.includes(sel.cycle)) return false;
+    if(sel.onlyFlagged && !flagged.has(c.name)) return false;
+    if(sel.colors.size){
+      const cs = new Set(c.colors);
+      for(const k of sel.colors) if(!cs.has(k)) return false;
+      if(sel.exact && cs.size !== sel.colors.size) return false;
+    }
+    return true;
+  });
+  const byName = (a, b) => a.name.localeCompare(b.name, "de");
+  const byRel = (a, b) => a.released.localeCompare(b.released) || byName(a, b);
+  const sorters = {
+    "rel-asc": byRel,
+    "rel-desc": (a, b) => -byRel(a, b),
+    "name": byName,
+    "color": (a, b) => colorKey(a).localeCompare(colorKey(b)) || byName(a, b),
+    "cycle": (a, b) => cycleIdx[a.cycles[0]] - cycleIdx[b.cycles[0]] || byRel(a, b)
+  };
+  return list.sort(sorters[sel.sort]);
+}
+function inCartCount(oid){ return cart.filter(i => i.oracle_id === oid).reduce((s, i) => s + i.qty, 0); }
+function cardHTML(c){
+  const n = inCartCount(c.oracle_id);
+  const f = flagged.get(c.name);
+  return `<button class="card" data-oid="${esc(c.oracle_id)}">
+    <img loading="lazy" src="${esc(c.img)}" alt="${esc(c.name)}">
+    <span class="n">${esc(c.name)} ${f ? `<span class="offtag">${f}× markiert</span>` : ""} ${n ? `<span class="incart">${n} im Korb</span>` : ""}</span>
+    <span class="m">${esc(c.cycles.map(k => cycleName[k]).join(", "))} · ${esc(c.released.slice(0, 4))}</span>
+  </button>`;
+}
+function render(){
+  const list = filtered();
+  $("#status").textContent = `${list.length} von ${cards.length} Karten`;
+  if(!list.length){ $("#list").innerHTML = `<p class="empty">Keine Karte passt zu den Filtern.</p>`; return; }
+  if(sel.sort === "cycle"){
+    const groups = new Map();
+    for(const c of list){ const k = c.cycles[0]; if(!groups.has(k)) groups.set(k, []); groups.get(k).push(c); }
+    $("#list").innerHTML = [...groups].map(([k, cs]) => `<h2>${esc(cycleName[k])} <small style="color:var(--mute);font-weight:400">(${cs.length})</small></h2><div class="grid">${cs.map(cardHTML).join("")}</div>`).join("");
+  } else {
+    $("#list").innerHTML = `<div class="grid">${list.map(cardHTML).join("")}</div>`;
+  }
+}
+
+/* ===== Druckauswahl ===== */
+let current = null, prints = [], chosen = null, qty = 1;
+function openDlg(id){ $(id).classList.add("open"); document.body.style.overflow = "hidden"; }
+function closeDlg(el){ el.classList.remove("open"); if(!document.querySelector(".overlay.open")) document.body.style.overflow = ""; }
+document.querySelectorAll(".overlay").forEach(o => {
+  o.addEventListener("click", e => { if(e.target === o || e.target.closest("[data-close]")) closeDlg(o); });
+});
+document.addEventListener("keydown", e => { if(e.key === "Escape") document.querySelectorAll(".overlay.open").forEach(closeDlg); });
+
+async function choose(oid){
+  current = cards.find(c => c.oracle_id === oid);
+  if(!current) return;
+  chosen = null; qty = 1; $("#qVal").textContent = "1"; $("#addBtn").disabled = true;
+  $("#printTitle").textContent = current.name;
+  syncFlagUI();
+  $("#printSub").textContent = "Drucke werden geladen …";
+  $("#prints").innerHTML = "";
+  openDlg("#printDlg");
+  try{
+    prints = await apiSearch(`oracleid:${oid} game:paper`, {unique:"prints", order:"released", dir:"asc"});
+  }catch(err){
+    $("#printSub").innerHTML = `<span class="err">${esc(err.message)}</span>`; return;
+  }
+  $("#printSub").textContent = prints.length === 1 ? "Nur ein Druck vorhanden." : `${prints.length} Drucke – bitte einen wählen.`;
+  $("#prints").innerHTML = prints.map((p, i) => `<button class="pr" data-i="${i}" aria-pressed="false">
+      <img loading="lazy" src="${esc(img(p, "normal"))}" alt="${esc(p.set_name)}">
+      <span>${esc(p.set_name)}<br><small>${esc(p.set.toUpperCase())} #${esc(p.collector_number)} · ${esc(p.released_at.slice(0, 4))}${p.promo ? " · Promo" : ""}</small></span>
+    </button>`).join("");
+  if(prints.length === 1) pick(0);
+}
+function pick(i){
+  chosen = prints[i];
+  document.querySelectorAll(".pr").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.i == i)));
+  $("#addBtn").disabled = false;
+}
+function syncFlagUI(){
+  if(!current) return;
+  const mine = myFlags.has(current.name), f = flagged.get(current.name) || 0;
+  $("#flagBtn").textContent = mine ? "Markierung zurücknehmen" : "Sollte nicht geproxt werden dürfen";
+  $("#flagBtn").classList.toggle("on", mine);
+  $("#offNote").hidden = !f;
+  $("#offNote").textContent = `${f}× markiert als „sollte nicht geproxt werden dürfen“${mine ? " (davon 1× von dir)" : ""}. Bestellen ist trotzdem möglich.`;
+  $("#addBtn").disabled = !chosen;
+}
+$("#flagBtn").addEventListener("click", async () => {
+  if(!current) return;
+  const btn = $("#flagBtn"), name = current.name, on = !myFlags.has(name);
+  btn.disabled = true;
+  try{
+    const j = await callScript({action:"flag", card:name, on});
+    flagged = toMap(j.flags);
+    on ? myFlags.add(name) : myFlags.delete(name); store.set(MYFLAG_KEY, [...myFlags]);
+    syncFlagUI(); render(); renderFlags();
+    toast(on ? `${name} markiert: sollte nicht geproxt werden dürfen.` : `Markierung für ${name} zurückgenommen.`);
+  }catch(e){ toast("Markieren fehlgeschlagen: " + e.message); }
+  btn.disabled = false;
+});
+$("#prints").addEventListener("click", e => { const b = e.target.closest(".pr"); if(b) pick(+b.dataset.i); });
+$("#qMinus").addEventListener("click", () => { qty = Math.max(1, qty - 1); $("#qVal").textContent = qty; });
+$("#qPlus").addEventListener("click", () => { qty = Math.min(99, qty + 1); $("#qVal").textContent = qty; });
+$("#addBtn").addEventListener("click", () => {
+  if(!chosen) return;
+  const ex = cart.find(i => i.id === chosen.id);
+  if(ex) ex.qty = Math.min(99, ex.qty + qty);
+  else cart.push({id:chosen.id, oracle_id:current.oracle_id, name:chosen.name, set:chosen.set, set_name:chosen.set_name,
+    cn:chosen.collector_number, year:chosen.released_at.slice(0, 4), img:img(chosen, "small"),
+    cycle:current.cycles.map(k => cycleName[k]).join(", "), uri:chosen.scryfall_uri, qty});
+  saveCart(); closeDlg($("#printDlg")); toast(`${qty}× ${chosen.name} (${chosen.set.toUpperCase()}) im Warenkorb`); render();
+});
+
+/* ===== Warenkorb & Bestätigung ===== */
+let step = "cart";
+function saveCart(){ store.set(CART_KEY, cart); $("#cartCount").textContent = cart.reduce((s, i) => s + i.qty, 0); }
+function renderCart(){
+  const body = $("#cartBody");
+  if(step === "done") return;
+  if(!cart.length){ body.innerHTML = `<p class="empty">Der Warenkorb ist leer.</p>`; return; }
+  if(step === "cart"){
+    $("#cartTitle").textContent = "Warenkorb";
+    body.innerHTML = cart.map((i, n) => `<div class="line">
+        <img src="${esc(i.img)}" alt="">
+        <div><div class="n">${esc(i.name)} ${flagged.has(i.name) ? `<span class="offtag">${flagged.get(i.name)}× markiert</span>` : ""}</div><div class="m">${esc(i.set_name)} · ${esc(i.set.toUpperCase())} #${esc(i.cn)}</div>
+        <button class="rm" data-rm="${n}">Entfernen</button></div>
+        <div class="qty"><button data-dec="${n}" aria-label="weniger">−</button><output>${i.qty}</output><button data-inc="${n}" aria-label="mehr">+</button></div>
+      </div>`).join("") + `
+      <label class="f" for="uname">Dein Name</label>
+      <input class="t" id="uname" maxlength="80" autocomplete="name" value="${esc(store.get(NAME_KEY, ""))}">
+      <div class="foot"><button class="primary" id="toReview">Weiter zur Bestätigung</button></div>`;
+  } else if(step === "review"){
+    const name = store.get(NAME_KEY, "");
+    $("#cartTitle").textContent = "Vormerkung bestätigen";
+    body.innerHTML = `<p>Vormerkung für <strong>${esc(name)}</strong>:</p>
+      <div class="scroll"><table><thead><tr><th>Karte</th><th>Druck</th><th class="r">Anzahl</th></tr></thead><tbody>
+      ${cart.map(i => `<tr><td>${esc(i.name)}</td><td>${esc(i.set.toUpperCase())} #${esc(i.cn)}</td><td class="r">${i.qty}</td></tr>`).join("")}
+      </tbody><tfoot><tr><th colspan="2">Gesamt</th><th class="r">${cart.reduce((s, i) => s + i.qty, 0)}</th></tr></tfoot></table></div>
+      <p id="sendErr" class="err" hidden></p>
+      <div class="foot"><button class="ghost" id="back">Zurück</button><button class="primary" id="send">Verbindlich vormerken</button></div>`;
+  }
+}
+$("#openCart").addEventListener("click", () => { step = "cart"; renderCart(); openDlg("#cartDlg"); loadFlags().then(() => { if(step === "cart") renderCart(); }); });
+$("#cartBody").addEventListener("input", e => { if(e.target.id === "uname") store.set(NAME_KEY, e.target.value); });
+$("#cartBody").addEventListener("click", async e => {
+  const t = e.target, d = t.dataset;
+  if(d.rm !== undefined){ cart.splice(+d.rm, 1); }
+  else if(d.inc !== undefined){ cart[+d.inc].qty = Math.min(99, cart[+d.inc].qty + 1); }
+  else if(d.dec !== undefined){ const i = cart[+d.dec]; i.qty > 1 ? i.qty-- : cart.splice(+d.dec, 1); }
+  else if(t.id === "toReview"){
+    const n = $("#uname").value.trim();
+    if(!n){ $("#uname").focus(); toast("Bitte gib deinen Namen an."); return; }
+    store.set(NAME_KEY, n); step = "review"; renderCart(); return;
+  }
+  else if(t.id === "back"){ step = "cart"; renderCart(); return; }
+  else if(t.id === "send"){ await send(t); return; }
+  else return;
+  saveCart(); renderCart(); render();
+});
+async function send(btn){
+  const err = $("#sendErr");
+  if(!/^https:\/\/script\.google\.com\//.test(APPS_SCRIPT_URL)){ err.hidden = false; err.textContent = "Die Seite ist noch nicht mit der Tabelle verbunden (APPS_SCRIPT_URL fehlt)."; return; }
+  btn.disabled = true; btn.textContent = "Wird gesendet …"; err.hidden = true;
+  const payload = {user:auth.user, pass:auth.pass, name:store.get(NAME_KEY, "").trim(), items:cart.map(i => ({name:i.name, set:i.set, set_name:i.set_name, cn:i.cn, qty:i.qty, cycle:i.cycle, uri:i.uri}))};
+  try{
+    const j = await callScript(payload);
+    const total = cart.reduce((s, i) => s + i.qty, 0);
+    cart = []; saveCart(); render(); step = "done";
+    $("#cartTitle").textContent = "Vorgemerkt";
+    $("#cartBody").innerHTML = `<p>Danke, ${esc(payload.name)}. ${total} Karte(n) sind vorgemerkt.</p><p class="m" style="color:var(--mute)">Vormerkungsnummer: <strong>${esc(j.orderId)}</strong></p><div class="foot"><button class="primary" data-close>Schließen</button></div>`;
+  }catch(e){
+    btn.disabled = false; btn.textContent = "Verbindlich vormerken";
+    err.hidden = false; err.textContent = "Senden fehlgeschlagen: " + e.message + ". Dein Warenkorb bleibt erhalten.";
+  }
+}
+
+/* ===== Steuerung ===== */
+$("#colors").innerHTML = COLORS.map(([k, l]) => `<button class="chip" data-c="${k}" aria-pressed="false" title="${l}" aria-label="${l}">${k}</button>`).join("");
+$("#colors").addEventListener("click", e => {
+  const b = e.target.closest(".chip"); if(!b) return;
+  const k = b.dataset.c; sel.colors.has(k) ? sel.colors.delete(k) : sel.colors.add(k);
+  b.setAttribute("aria-pressed", String(sel.colors.has(k))); render();
+});
+$("#exact").addEventListener("change", e => { sel.exact = e.target.checked; render(); });
+$("#onlyFlagged").addEventListener("change", e => { sel.onlyFlagged = e.target.checked; render(); });
+$("#cycle").innerHTML += CYCLES.map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
+$("#cycle").addEventListener("change", e => { sel.cycle = e.target.value; render(); });
+$("#sort").addEventListener("change", e => { sel.sort = e.target.value; render(); });
+$("#q").addEventListener("input", e => { sel.q = e.target.value; render(); });
+$("#list").addEventListener("click", e => { const b = e.target.closest(".card"); if(b) choose(b.dataset.oid); });
+
+/* ===== Apps Script ===== */
+async function callScript(body){
+  if(!/^https:\/\/script\.google\.com\//.test(APPS_SCRIPT_URL)) throw new Error("APPS_SCRIPT_URL fehlt");
+  const r = await fetch(APPS_SCRIPT_URL, {method:"POST", body:JSON.stringify({...body, user:auth.user, pass:auth.pass})});
+  const j = await r.json();
+  if(!j.ok) throw new Error(j.error || "Unbekannter Fehler");
+  return j;
+}
+async function loadFlags(){
+  try{ const j = await callScript({action:"flags"}); flagged = toMap(j.flags); render(); renderFlags(); }catch(e){}
+}
+function renderFlags(){
+  const coll = new Intl.Collator("de");
+  const list = [...flagged].sort((a, b) => b[1] - a[1] || coll.compare(a[0], b[0]));
+  $("#flagView").innerHTML = list.length
+    ? `<div class="scroll"><table class="flagtbl"><thead><tr><th>Land</th><th class="r">Markierungen</th><th class="r">vorgemerkt</th></tr></thead>
+       <tbody>${list.map(([n, c]) => `<tr><td>${esc(n)}</td><td class="r">${c}</td><td class="r">${orderTotals.get(n) || 0}</td></tr>`).join("")}</tbody></table></div>`
+    : `<p class="m" style="color:var(--mute)">Noch keine Länder markiert.</p>`;
+}
+
+/* ===== Gesamtübersicht ===== */
+function showView(v){
+  document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.view === v)));
+  $("#cardsView").hidden = v !== "cards";
+  $("#filters").hidden = v !== "cards";
+  $("#summaryView").hidden = v !== "summary";
+  if(v === "summary") loadSummary();
+}
+document.querySelector(".tabs").addEventListener("click", e => { const b = e.target.closest("button"); if(b) showView(b.dataset.view); });
+$("#reloadSum").addEventListener("click", loadSummary);
+async function loadSummary(){
+  const st = $("#sumStatus");
+  if(!/^https:\/\/script\.google\.com\//.test(APPS_SCRIPT_URL)){ st.innerHTML = `<span class="err">Die Seite ist noch nicht mit der Tabelle verbunden (APPS_SCRIPT_URL fehlt).</span>`; return; }
+  st.textContent = "Lade Vormerkungen …";
+  try{
+    const j = await callScript({action:"summary"});
+    orderTotals = new Map();
+    for(const [, l, q] of (j.rows || [])) orderTotals.set(l, (orderTotals.get(l) || 0) + q);
+    renderPivot(j.rows || []);
+    flagged = toMap(j.flags); renderFlags(); render();
+    st.textContent = "Stand: " + new Date().toLocaleString("de-DE");
+  }catch(e){ st.innerHTML = `<span class="err">Laden fehlgeschlagen: ${esc(e.message)}</span>`; }
+}
+function renderPivot(rows){
+  // rows: [[Name, Karte, Anzahl], …] – Drucke derselben Karte sind bereits zusammengefasst
+  if(!rows.length){ $("#pivot").innerHTML = `<p class="empty" style="padding:16px">Noch keine Vormerkungen.</p>`; return; }
+  const coll = new Intl.Collator("de");
+  const people = [...new Set(rows.map(r => r[0]))].sort(coll.compare);
+  const lands = [...new Set(rows.map(r => r[1]))].sort(coll.compare);
+  const cell = new Map(), tot = new Map();
+  for(const [p, l, q] of rows){
+    cell.set(p + "\u0000" + l, (cell.get(p + "\u0000" + l) || 0) + q);
+    tot.set(l, (tot.get(l) || 0) + q);
+  }
+  $("#pivot").innerHTML = `<table class="pivot">
+    <thead><tr><th class="rn">Name</th>${lands.map(l => `<th class="cn" scope="col">${esc(l)}</th>`).join("")}</tr></thead>
+    <tbody>${people.map(p => `<tr><th class="rn" scope="row">${esc(p)}</th>${lands.map(l => { const v = cell.get(p + "\u0000" + l); return v ? `<td>${v}</td>` : `<td class="z">·</td>`; }).join("")}</tr>`).join("")}</tbody>
+    <tfoot><tr><th class="rn" scope="row">Gesamt</th>${lands.map(l => `<td>${tot.get(l)}</td>`).join("")}</tr></tfoot>
+  </table>`;
+}
+
+/* ===== Anmeldung ===== */
+async function sha256(s){
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function tryAuth(a){ return !!a && await sha256(a.user + ":" + a.pass) === AUTH_HASH; }
+let started = false;
+function start(){
+  document.body.classList.remove("locked");
+  if(started) return; started = true;
+  saveCart();
+  load().then(() => { render(); loadFlags(); }).catch(e => { $("#status").innerHTML = `<span class="err">Laden fehlgeschlagen: ${esc(e.message)}</span>`; });
+}
+$("#loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const a = {user:$("#lu").value.trim(), pass:$("#lp").value};
+  if(await tryAuth(a)){
+    auth = a;
+    try{ ($("#lr").checked ? localStorage : sessionStorage).setItem(AUTH_KEY, JSON.stringify(a)); }catch(err){}
+    start();
+  } else { $("#loginErr").hidden = false; $("#lp").select(); }
+});
+(async () => {
+  let saved = null;
+  try{ saved = JSON.parse(localStorage.getItem(AUTH_KEY) || sessionStorage.getItem(AUTH_KEY) || "null"); }catch(e){}
+  if(await tryAuth(saved)){ auth = saved; start(); } else $("#lu").focus();
+})();
+}
+</script>
+</body>
+</html>
